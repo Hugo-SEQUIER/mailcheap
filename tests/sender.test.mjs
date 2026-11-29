@@ -104,6 +104,18 @@ test("customers can't claim MailCheap's domains", () => {
 	for (const domain of ["example", "-bad.com", "a..b.com", "exa mple.com"]) assert.match(getDomainProblem(domain, options), /Enter a domain/, domain);
 });
 
+test("a self-hosted operator can send from the domain the app lives under, never from the app's host", () => {
+	const appHost = "newsletter.example.com";
+	const env = { SELF_HOSTED_SENDER_DOMAINS: "example.com, Other.org" };
+	assert.match(getDomainProblem("example.com", { appHost, env: {} }), /can't be added/, "not listed");
+	assert.equal(getDomainProblem("example.com", { appHost, env }), null);
+	for (const domain of ["newsletter.example.com", "x.newsletter.example.com"]) {
+		assert.match(getDomainProblem(domain, { appHost, env: { SELF_HOSTED_SENDER_DOMAINS: domain } }), /can't be added/, domain);
+	}
+	assert.match(getDomainProblem("mailcheap.ai", { appHost: "news.mailcheap.ai", env: { SELF_HOSTED_SENDER_DOMAINS: "mailcheap.ai" } }), /can't be added/);
+	assert.match(getDomainProblem("example.com", { appHost, env: { ...env, MAILCHEAP_CLOUD: "true" } }), /can't be added/, "cloud ignores the list");
+});
+
 test("with the app's own domain shared, <slug>.mailcheap.ai is the shared address and the rest of mailcheap.ai stays MailCheap's", () => {
 	const sharedDomain = "mailcheap.ai";
 	const options = { sharedDomain, appHost: "mailcheap.ai" };

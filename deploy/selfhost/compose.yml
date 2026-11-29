@@ -1,0 +1,73 @@
+# MailCheap on one server: the app, MongoDB (a one-node replica set, for transactions) and a scheduler for
+# the cron routes. Nothing listens on a public port: the server's reverse proxy reaches the app over the
+# external Docker network named by PROXY_NETWORK. Secrets live in MAILCHEAP_ENV_FILE, never in this repo.
+#
+#   MAILCHEAP_ENV_FILE=/path/to/mailcheap.env PROXY_NETWORK=<proxy network> \
+#     docker compose -f deploy/selfhost/compose.yml up -d --build
+name: mailcheap
+
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo-data:/data/db
+    # Initiates the replica set on first start; afterwards it only reports its status.
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
+      interval: 10s
+      start_period: 20s
+      retries: 10
+
+  app:
+    build:
+      context: ../..
+      args:
+        APP_URL: ${APP_URL:?Set APP_URL, e.g. https://newsletter.example.com}
+    restart: unless-stopped
+    env_file: ${MAILCHEAP_ENV_FILE:?Set MAILCHEAP_ENV_FILE to the env file path}
+    environment:
+      APP_URL: ${APP_URL}
+      MONGODB_URI: mongodb://mongo:27017/mailcheap?replicaSet=rs0
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [default, proxy]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      start_period: 30s
+      retries: 3
+
+  # What Vercel Cron does on Vercel: the hourly route every hour, list hygiene every 6 hours.
+  scheduler:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    env_file: ${MAILCHEAP_ENV_FILE}
+    depends_on: [app]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        hour=0
+        while true; do
+          sleep 3600
+          curl -fsS -o /dev/null -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/cron/hourly || echo "hourly cron failed"
+          if [ $$((hour % 6)) -eq 0 ]; then
+            curl -fsS -o /dev/null -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/cron/list-hygiene || echo "list-hygiene cron failed"
+          fi
+          hour=$$((hour + 1))
+        done
+
+volumes:
+  mongo-data:
+
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK to the reverse proxy's Docker network}
+    external: true
