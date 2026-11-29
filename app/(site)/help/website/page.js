@@ -299,8 +299,9 @@ export default function WebsitePage() {
 
 			<h2 id="unsubscribe">Unsubscribing</h2>
 			<p>
-				Every email has an unsubscribe link in its footer and the one-click unsubscribe Gmail and Yahoo show next to the sender. Either
-				one unsubscribes the reader at once: only signing up again, or a resubscribe they ask you for, brings them back.
+				Every email has an unsubscribe link in its footer and the one-click unsubscribe Gmail and Yahoo show next to the sender. The
+				link opens a page that asks the reader to confirm twice, so a stray click doesn&apos;t unsubscribe anyone; the one-click
+				unsubscribe takes effect at once. Either way, only signing up again, or a resubscribe they ask you for, brings them back.
 			</p>
 		</ArticleHelp>
 	);

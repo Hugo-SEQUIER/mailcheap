@@ -16,13 +16,12 @@ export const metadata = {
 const SUBSCRIBED_STATUSES = ["active", "dormant"];
 
 export default async function UnsubscribePage({ searchParams }) {
-	const { token, status } = await searchParams;
+	const { token, status, step } = await searchParams;
 	const validToken = typeof token === "string" ? token : null;
 	const reference = verifyUnsubscribeToken(validToken);
 	const subscription = reference ? await getSubscription(reference) : null;
-	const view = getView({ reference, status, subscription });
+	const view = getView({ reference, status, step, subscription });
 	const { icon: Icon, title, description } = getCopy(view, subscription?.newsletterName);
-	const hasForm = view === "confirm" || view === "error";
 
 	return (
 		<main className="flex min-h-dvh items-center justify-center bg-background px-4 py-16">
@@ -36,11 +35,21 @@ export default async function UnsubscribePage({ searchParams }) {
 					{description}
 				</p>
 
-				{hasForm && (
+				{view === "confirm" && (
+					<form method="get" action="/unsubscribe" className="mt-6">
+						<input type="hidden" name="token" value={validToken} />
+						<input type="hidden" name="step" value="sure" />
+						<Button type="submit" size="lg" className="w-full">
+							Unsubscribe
+						</Button>
+					</form>
+				)}
+
+				{(view === "sure" || view === "error") && (
 					<form method="post" action={`/api/unsubscribe?token=${validToken}`} className="mt-6">
 						<input type="hidden" name="source" value="page" />
 						<Button type="submit" size="lg" className="w-full">
-							Unsubscribe
+							Yes, unsubscribe me
 						</Button>
 					</form>
 				)}
@@ -69,10 +78,11 @@ async function getSubscription({ contactId, newsletterId }) {
 	}
 }
 
-function getView({ reference, status, subscription }) {
+function getView({ reference, status, step, subscription }) {
 	if (!reference) return "invalid";
 	if (status === "done" || status === "error") return status;
-	return subscription?.isSubscribed === false ? "done" : "confirm";
+	if (subscription?.isSubscribed === false) return "done";
+	return step === "sure" ? "sure" : "confirm";
 }
 
 function getCopy(view, newsletterName) {
@@ -88,6 +98,11 @@ function getCopy(view, newsletterName) {
 			icon: MailX,
 			title: `Unsubscribe from ${name}?`,
 			description: "You'll stop receiving its emails.",
+		},
+		sure: {
+			icon: CircleAlert,
+			title: `Are you sure you want to unsubscribe from ${name}?`,
+			description: "Confirm once more and you'll be removed from the list right away.",
 		},
 		error: {
 			icon: CircleAlert,
